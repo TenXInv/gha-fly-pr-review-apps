@@ -94,7 +94,20 @@ if [ -n "$INPUT_POSTGRES" ]; then
   # the Postgres server's user list contains the review app's name (this works because
   # when you attach an app the default username is the app's name - with hyphens replaced
   # by underscores).
-  if flyctl postgres users list -a "$INPUT_POSTGRES" | grep -q "$(echo "$app" | sed 's/-/_/g')"; then
+  #
+  # The list call sometimes fails on the private network. Grep would then find no user and
+  # the attach would run twice, so retry the call and check its output before the grep.
+  attempt=1
+  until users=$(flyctl postgres users list -a "$INPUT_POSTGRES") && [ -n "$users" ]; do
+    if [ "$attempt" -ge 3 ]; then
+      echo "$INPUT_POSTGRES did not return its user list after $attempt attempts."
+      exit 1
+    fi
+    attempt=$((attempt + 1))
+    sleep 10
+  done
+
+  if echo "$users" | grep -q "$(echo "$app" | sed 's/-/_/g')"; then
     echo "$INPUT_POSTGRES already attached to $app"
   else
     # shellcheck disable=SC2086 # we want word splitting
